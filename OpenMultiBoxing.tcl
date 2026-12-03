@@ -4705,7 +4705,14 @@ proc BroadcastKeyToOther {n keyCode up} {
         }
     }
     foreach i $targets {
-        QueueKeyToSlot $i $keyCode $up $modsHeld
+        if {$i == $n} {
+            # the focused window (ups only, e.g. Ctrl held through a Ctrl-~ swap): its real keys aren't
+            # delayed, a delayed Ctrl up would make the next key Ctrl-key there
+            FlushPendingKeys $i
+            PostKeyToSlot $i $keyCode $up
+        } else {
+            QueueKeyToSlot $i $keyCode $up $modsHeld
+        }
     }
 }
 
@@ -5038,6 +5045,8 @@ proc RRCheck {} {
     }
     if {$n != $rrLastFocus} {
         set rrLastFocus $n
+        # keys still delayed for it from before it had focus go now, before the real ones
+        FlushPendingKeys $n
         # The newly focused window missed the down of modifiers pressed before it got focus (e.g. Ctrl of Ctrl-~ swap)
         foreach code [HeldBroadcastModifiers] {
             Debug "Modifier $code held while focus changed to $n, sending it down there"
