@@ -1969,19 +1969,23 @@ proc MenuSetup {} {
     MenuBarAppearance
  }
 
+# Message mode mouse broadcasting turns focus follows mouse off while on, and back on when stopped only if
+# it was the one that turned it off
 proc MouseBroadcast {} {
-    global mouseBroadcast mouseFollow settings
+    global mouseBroadcast mouseFollow settings mouseBroadcastFollowOff
     set mouseBroadcast [expr {1-$mouseBroadcast}]
     if {$mouseBroadcast} {
-        if {$mouseFollow && $settings(mouseBroadcastUsePostMessage)} {
-            # Turn off mouse focus
-            FocusFollowMouseToggle
+        set mouseBroadcastFollowOff [expr {$mouseFollow && $settings(mouseBroadcastUsePostMessage)}]
+        if {$mouseBroadcastFollowOff} {
+            set mouseFollow 0
+            UpdateMouseFollow
         }
     } else {
-        if {!$mouseFollow && $settings(mouseBroadcastUsePostMessage)} {
-            # Turn (back) on mouse focus
-            FocusFollowMouseToggle
+        if {[info exists mouseBroadcastFollowOff] && $mouseBroadcastFollowOff && !$mouseFollow} {
+            set mouseFollow 1
+            UpdateMouseFollow
         }
+        set mouseBroadcastFollowOff 0
     }
     AddMouseToRRLabel
 }
