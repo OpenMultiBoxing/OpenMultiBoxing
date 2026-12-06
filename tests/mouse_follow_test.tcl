@@ -157,6 +157,29 @@ RRToggle
 Check "broadcasting off: untouched" $mouseFollow 1
 set hasRR 0
 set mouseFollow 0
+UpdateMouseFollow
+
+# mouse broadcast in message mode: turns it off, back on when stopped only if it was on before
+set settings(mouseBroadcastUsePostMessage) 1
+Reset
+MouseBroadcast
+MouseBroadcast
+Check "mouse broadcast, was off: stays off" [list $mouseBroadcast $mouseFollow $ffm] {0 0 {}}
+set mouseFollow 1
+UpdateMouseFollow
+Reset
+MouseBroadcast
+Check "mouse broadcast, was on: off" [list $mouseBroadcast $mouseFollow $ffm $delays] {1 0 1 200}
+Reset
+MouseBroadcast
+Check "mouse broadcast stopped: back on" [list $mouseBroadcast $mouseFollow $ffm $delays] {0 1 1 0}
+set settings(mouseBroadcastUsePostMessage) 0
+Reset
+MouseBroadcast
+MouseBroadcast
+Check "mouse broadcast, not message mode: untouched" [list $mouseFollow $ffm] {1 {}}
+set mouseFollow 0
+UpdateMouseFollow
 
 # started while kept on by a previous run (on with our delay): restoring turns it off
 set pauseNow 0
