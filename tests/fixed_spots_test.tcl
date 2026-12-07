@@ -99,3 +99,18 @@ Check "not fixed: own areas" [Positions] {1 2 3}
 SetAsMainInt 3
 Check "not fixed: 1 and 3 exchanged" [Positions] {3 2 1}
 Check "not fixed labels" [AreaLabel 1] "$app 1"
+
+# a mirror's source choices: the windows, not the areas
+proc OmbPopup {args} {}
+proc WobPopup {args} {}
+set settings(layoutFixedSpots) 1
+set settings(mirrors) [list [dict create source 2 area {0 0 1 1} geom {1 2 3 4} top 1]]
+MirrorMenu 0 0 0
+set sources {}
+for {set e 0} {$e <= [.mirrorMenu index end]} {incr e} {
+    if {[.mirrorMenu type $e] eq "radiobutton" && [string match "Source:*" [.mirrorMenu entrycget $e -label]]} {
+        lappend sources [.mirrorMenu entrycget $e -label]
+    }
+}
+Check "mirror sources" $sources [list "Source: main window" "Source: $app 1" "Source: $app 2" "Source: $app 3"]
+destroy .mirrorMenu
