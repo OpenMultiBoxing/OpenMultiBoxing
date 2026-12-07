@@ -638,6 +638,22 @@ if {![info exists wobInitDone]} {
     }
 }
 
+# {updateUrl name description} of the latest release JSON (GitHub sometimes sends it indented), updateUrl "" if
+# it has no .tcl
+proc ReleaseInfo {body} {
+    set updateUrl ""
+    set name ""
+    set description ""
+    regexp {"browser_download_url":\s*"(https://github\.com/OpenMultiBoxing/OpenMultiBoxing/releases/download/[^"]+\.tcl)"} \
+        $body all updateUrl
+    # (JSON strings: no .*? here, Tcl makes the whole regexp greedy after \s*)
+    regexp {"name":\s*"((?:[^"\\]|\\.)*)"} $body all name
+    regexp {"body":\s*"((?:[^"\\]|\\.)*)"} $body all description
+    regsub -all {\\r} $description "" description
+    regsub -all {\\n} $description "\n" description
+    list $updateUrl $name [string trimright $description]
+}
+
 proc CheckForUpdates {silent} {
     global vers update_path settings errorInfo inStore
     if {[info exists inStore] && $inStore} {
@@ -668,18 +684,12 @@ proc CheckForUpdates {silent} {
             -message "You're already running the latest version $vers"
         return
     }
-    if {![regexp {browser_download_url":"(https://github\.com/OpenMultiBoxing/OpenMultiBoxing/releases/download/[^"]+\.tcl)"} $body all updateUrl]} {
+    lassign [ReleaseInfo $body] updateUrl name description
+    if {$updateUrl eq ""} {
         Debug "--- Update not found in $url ---\n$body\n--- end of $url ---"
         OmbError "Update Error" "Couldn't find update in latest release - please report as a bug"
         return
     }
-    set name ""
-    set description ""
-    regexp {"name":"(.*?)",} $body all name
-    regexp "\"body\":\"(.*?)\"(,|\})" $body all description
-    regsub -all {\\r} $description "" description
-    regsub -all {\\n} $description "\n" description
-    set description [string trimright $description]
     Debug "Found update $updateUrl : $name ($description)"
     if {![regexp {/(v[^/]+)/} $updateUrl all newVersion]} {
         OmbError "Update Error" "Couldn't find version in update url: $updateUrl\nPlease report this bug!"
@@ -1168,11 +1178,13 @@ proc RefreshProfiles {} {
 }
 
 proc SaveSettings {args} {
-    global SETTINGS_FILE settings app_dir isPaused prevOL
+    global SETTINGS_FILE settings app_dir isPaused prevOL loadedProfile
     if {$isPaused && $prevOL} {
         set settings(showOverlay) 1
     }
     set p $settings(profile)
+    # (a new profile: the settings in memory are now its own)
+    set loadedProfile $p
     if {$p!="Default"} {
         Debug "SaveSettings for profile $p"
         if {[lsearch $settings(profiles) $p]==-1} {
@@ -1182,15 +1194,13 @@ proc SaveSettings {args} {
         }
         set pMode 1
         set pf [ProfileFileName $p]
-        set content "array set settings \{\n"
-        foreach i [lsort [array names settings]] {
-            if {$i in [SharedSettings]} {
-                continue
+        set own {}
+        foreach i [array names settings] {
+            if {$i ni [SharedSettings]} {
+                lappend own $i $settings($i)
             }
-            append content "\t$i\t[list $settings($i)]\n"
         }
-        append content "\}\n"
-        if {![WriteSettingsFile $pf $content]} {
+        if {![WriteSettingsFile $pf [SettingsContent $own]]} {
             return
         }
     }
@@ -1205,12 +1215,16 @@ proc SaveSettings {args} {
             }
         }
     }
+    WriteSettingsFile $SETTINGS_FILE [SettingsContent [array get base]]
+}
+
+# Settings file content for the settings in the name value list kv
+proc SettingsContent {kv} {
     set content "array set settings \{\n"
-    foreach i [lsort [array names base]] {
-        append content "\t$i\t[list $base($i)]\n"
+    foreach {i v} [lsort -stride 2 -index 0 $kv] {
+        append content "\t$i\t[list $v]\n"
     }
     append content "\}\n"
-    WriteSettingsFile $SETTINGS_FILE $content
 }
 
 # Settings for all the profiles, only in the base settings file (not in the profile files)
@@ -1218,13 +1232,18 @@ proc SharedSettings {} {
     return {profile profiles games lastUpdateChecked profilesNotRotated}
 }
 
-# The Default profile's settings: the base settings file ("array set settings {...}", maybe edited by the user) run
-# in a safe interpreter, as LoadSettings sources it. "" if not readable.
+# The Default profile's settings, from the base settings file
 proc DefaultProfileSettings {} {
     global SETTINGS_FILE
+    SettingsFileValues $SETTINGS_FILE
+}
+
+# The settings of a settings file ("array set settings {...}", maybe edited by the user) run in a safe
+# interpreter, as LoadSettings sources it. "" if not readable.
+proc SettingsFileValues {path} {
     set i [interp create -safe]
     if {[catch {
-        set f [open $SETTINGS_FILE]
+        set f [open $path]
         fconfigure $f -encoding utf-8
         set content [read $f]
         close $f
@@ -1233,7 +1252,7 @@ proc DefaultProfileSettings {} {
     } err]} {
         catch {close $f}
         interp delete $i
-        Debug "Default profile settings not readable from $SETTINGS_FILE: $err"
+        Debug "Settings not readable from $path: $err"
         return ""
     }
     interp delete $i
@@ -1280,10 +1299,114 @@ proc ProtectedFolderError {title what path err consequence} {
         "$what\n[file nativename $path]\n($err)\n\n${where}Most likely Windows Security's \"Controlled folder access\" blocked it: it stops apps it doesn't know from changing files in Documents, Desktop... (Windows shows \"Unauthorized changes blocked\"). To allow OpenMultiBoxing: Windows Security > Virus & threat protection > Protection history, open the \"Protected folder access blocked\" entry, Actions > Allow on device.\n\n$consequence (this message is shown once)."
 }
 
+# Our windows' positions are per profile (e.g. in a hole of its layout): while windows move they're only
+# updated in memory (settings(*Geometry)), so the ones of the profile being left are written to its file
+# (just those: its other changes not saved stay so)
+proc SaveProfileGeometry {profile} {
+    global settings
+    set pf [ProfileFileName $profile]
+    array set s [SettingsFileValues $pf]
+    if {![array size s]} {
+        return
+    }
+    set changed 0
+    foreach k [array names settings *Geometry] {
+        if {![info exists s($k)] || $s($k) ne $settings($k)} {
+            set s($k) $settings($k)
+            set changed 1
+        }
+    }
+    if {$changed} {
+        Debug "Saving window positions of profile $profile"
+        WriteSettingsFile $pf [SettingsContent [array get s]]
+    }
+}
+
+# Toplevels whose position RememberGeometry keeps: tw -> {key withSize}
+array set rememberedGeometry {}
+
+# After a profile switch: our open windows go where they were in that profile
+proc ApplyProfileGeometry {} {
+    global settings rememberedGeometry
+    foreach tw [lsort [array names rememberedGeometry]] {
+        lassign $rememberedGeometry($tw) key withSize
+        if {[winfo exists $tw] && [info exists settings($key)]} {
+            PlaceOnScreen $tw $settings($key) $withSize
+        }
+    }
+}
+
+# Moves toplevel tw to geometry g (its position only unless withSize), then if less than half of it is on
+# the monitors (e.g. a profile from before a monitor change), into the closest monitor's work area
+proc PlaceOnScreen {tw g withSize} {
+    if {!$withSize} {
+        regexp {[+-]-?\d+[+-]-?\d+$} $g g
+    }
+    if {[catch {wm geometry $tw $g}] || ![winfo ismapped $tw]} {
+        return
+    }
+    update idletasks
+    if {[catch {twapi::get_window_coordinates [list [wm frame $tw] HWND]} rect]
+            || ![regexp {\+(-?\d+)\+(-?\d+)$} [wm geometry $tw] -> x y]} {
+        return
+    }
+    lassign [OnScreenShift $rect [MonitorsInfo]] dx dy
+    if {$dx || $dy} {
+        Debug "Moving $tw by $dx,$dy to be on screen"
+        wm geometry $tw +[expr {$x+$dx}]+[expr {$y+$dy}]
+    }
+}
+
+# {dx dy} moving the window rectangle {left top right bottom} into the work area of the monitor it's most on
+# (else the closest to its center) when less than half of it is on the monitors, else {0 0}
+proc OnScreenShift {rect monitors} {
+    lassign $rect l t r b
+    set cx [expr {($l+$r)/2}]
+    set cy [expr {($t+$b)/2}]
+    set visible 0
+    set best ""
+    foreach m $monitors {
+        lassign [dict get $m -extent] x1 y1 x2 y2
+        set overlap [expr {max(0, min($r, $x2)-max($l, $x1)) * max(0, min($b, $y2)-max($t, $y1))}]
+        incr visible $overlap
+        set dist [expr {hypot(max($x1-$cx, 0, $cx-$x2), max($y1-$cy, 0, $cy-$y2))}]
+        if {$best eq "" || $overlap > $bestOverlap || ($overlap == $bestOverlap && $dist < $bestDist)} {
+            set best $m
+            set bestOverlap $overlap
+            set bestDist $dist
+        }
+    }
+    if {$best eq "" || 2*$visible >= ($r-$l)*($b-$t)} {
+        return {0 0}
+    }
+    lassign [dict get $best -workarea] x1 y1 x2 y2
+    list [OnScreenShift1 $l $r $x1 $x2] [OnScreenShift1 $t $b $y1 $y2]
+}
+
+# Shift putting the from-to segment within min-max (its start at min when too long)
+proc OnScreenShift1 {from to min max} {
+    set d 0
+    if {$to > $max} {
+        set d [expr {$max-$to}]
+    }
+    if {$from+$d < $min} {
+        set d [expr {$min-$from}]
+    }
+    return $d
+}
+
 proc LoadProfile {} {
-    global settings layoutMirrored layoutFixedSpots
+    global settings layoutMirrored layoutFixedSpots loadedProfile
     set profile $settings(profile)
     set pf [ProfileFileName $profile]
+    set started [winfo exists .logo]
+    set previous ""
+    if {[info exists loadedProfile]} {
+        set previous $loadedProfile
+        if {$started} {
+            SaveProfileGeometry $previous
+        }
+    }
     # profiles saved before mirrors / fixed spots existed don't have them: none rather than the previous profile's
     set prev [list mirrors $settings(mirrors) layoutMirrored $settings(layoutMirrored) \
         layoutFixedSpots $settings(layoutFixedSpots)]
@@ -1298,6 +1421,10 @@ proc LoadProfile {} {
     }
     # Otherwise can be reset when switching from Profile N back to Default
     set settings(profile) $profile
+    set loadedProfile $profile
+    if {$started && $previous ne $profile} {
+        ApplyProfileGeometry
+    }
     # the Window Layout checkboxes, applied by its Save and Apply
     set layoutMirrored $settings(layoutMirrored)
     set layoutFixedSpots $settings(layoutFixedSpots)
@@ -1394,7 +1521,9 @@ proc ProfileRotationDialog {} {
 }
 
 proc LoadSettings {} {
-    global SETTINGS_FILE settings app_dir
+    global SETTINGS_FILE settings app_dir loadedProfile
+    # (the base file sourced below is Default's: not the current profile's positions to save)
+    unset -nocomplain loadedProfile
     if {[file exists $SETTINGS_FILE]} {
         if {[catch {source -encoding utf-8 $SETTINGS_FILE} err]} {
             puts stderr "Could not source $SETTINGS_FILE\n$err"
@@ -1403,6 +1532,8 @@ proc LoadSettings {} {
         } else {
             if {$settings(profile)!="Default"} {
                 LoadProfile
+            } else {
+                set loadedProfile Default
             }
         }
     }
@@ -1444,7 +1575,8 @@ proc GeometryOnScreen {g} {
 # Puts toplevel tw back where it was (settings(key), with its size if withSize) unless that's off screen,
 # and keeps settings(key) up to date. Returns 1 if restored
 proc RememberGeometry {tw key {withSize 0}} {
-    global settings
+    global settings rememberedGeometry
+    set rememberedGeometry($tw) [list $key $withSize]
     set restored 0
     if {[info exists settings($key)] && [GeometryOnScreen $settings($key)]} {
         set g $settings($key)
@@ -1950,7 +2082,8 @@ proc MenuSetup {} {
     # to remote OMBs and to the windows stacked under main in the mirrored layout
     $m3 add checkbutton -label "Mouse broadcast: track movement" -variable settings(mouseBroadcastNetTrack)
     $m3 add separator
-    $m3 add checkbutton -label "Pause when mouse is outside windows" -variable settings(mouseOutsideWindowsPauses)
+    $m3 add checkbutton -label "Pause when mouse is outside windows" -variable settings(mouseOutsideWindowsPauses) \
+        -command MirrorsRefreshAll
     $m3 add checkbutton -label "Focus back when mouse in game window" -variable settings(mouseInsideGameWindowFocuses)
     $m3 add separator
     foreach {v label} {auto "Appearance: same as Windows" light "Appearance: light" dark "Appearance: dark"} {
@@ -2083,7 +2216,30 @@ proc ShouldPause {} {
     set w [twapi::get_window_at_location $x $y]
     set isOurs [IsOurs $w]
     #Debug "For $x $y : $w : $isOurs"
+    # mirrors count as game windows (the ones hidden while paused, MirrorsPaused, show again when the mouse
+    # gets to them)
+    if {$isOurs < 2 && [MirrorSpotAt $x $y]} {
+        set isOurs 2
+    }
     list [expr {$isOurs<2}] $isOurs
+}
+
+# Whether screen x,y is in the spot of a mirror: counts as in a game window (also the ones clicks go through,
+# which the window under the mouse doesn't show)
+proc MirrorSpotAt {x y} {
+    global settings
+    if {!$settings(mirrorsShown)} {
+        return 0
+    }
+    set i 0
+    foreach m $settings(mirrors) {
+        if {[winfo exists .mirror$i] && ![catch {lassign [dict get $m geom] l t w h}]
+                && $x >= $l && $x < $l+$w && $y >= $t && $y < $t+$h} {
+            return 1
+        }
+        incr i
+    }
+    return 0
 }
 
 
@@ -2364,6 +2520,8 @@ proc PeriodicChecks {} {
                 catch {Focus $slot2handle($lastFocusWindow)}
             }
         }
+        set isPaused $shouldPause
+        MirrorsRefreshAll
     }
     set isPaused $shouldPause
 }
@@ -7596,6 +7754,14 @@ proc MirrorForward {i msg wParam x y} {
     }
 }
 
+# Paused (mouse outside the game windows, e.g. on another app): mirrors are hidden, not in its way.
+# Except while editing them (edit mode or the Mirrors window open)
+proc MirrorsPaused {} {
+    global isPaused settings mirrorEdit
+    expr {[info exists isPaused] && $isPaused && $settings(mouseOutsideWindowsPauses)
+        && !([info exists mirrorEdit] && $mirrorEdit) && ![winfo exists .mirrors]}
+}
+
 # (Re)attach the mirror to its source window and update its areas
 proc MirrorRefresh {i} {
     global settings slot2handle mirrorEdit
@@ -7606,7 +7772,7 @@ proc MirrorRefresh {i} {
     }
     set m [lindex $settings(mirrors) $i]
     set n [MirrorSourceSlot [dict get $m source]]
-    if {!$settings(mirrorsShown) || ![info exists slot2handle($n)] || [OnOtherDesktopN $n]} {
+    if {!$settings(mirrorsShown) || [MirrorsPaused] || ![info exists slot2handle($n)] || [OnOtherDesktopN $n]} {
         MirrorHide $i
         return
     }
@@ -8284,6 +8450,7 @@ proc MirrorsDialog {} {
         set help "Mirrors are live copies of an area of a game window, e.g. the minimap.\n"
         append help "They show the window they were taken from, wherever it is\n"
         append help "(or whichever window is main: right click, Source: main window).\n"
+        append help "They hide while the mouse is outside the game windows (paused).\n"
         append help "While this window is open (edit mode), drag mirrors to move them,\n"
         append help "drag their sides to extend or shrink the mirrored area,\n"
         append help "use the mouse wheel to zoom and right click for options.\n"

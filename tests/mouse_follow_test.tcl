@@ -27,6 +27,9 @@ proc OverlayUpdate {} {}
 proc RRToggle {} {}
 proc Focus {wh} {}
 proc AddMouseToRRLabel {} {}
+# (mirrors hidden while paused)
+set mirrorsRefreshed {}
+proc MirrorsRefreshAll {} {global mirrorsRefreshed isPaused; lappend mirrorsRefreshed $isPaused}
 set pauseNow 0
 proc ShouldPause {} {global pauseNow; list $pauseNow 0}
 
@@ -55,6 +58,8 @@ set pauseNow 1
 PeriodicChecks
 set pauseNow 0
 PeriodicChecks
+PeriodicChecks
+Check "mirrors refreshed on pause changes" $mirrorsRefreshed {1 0}
 UpdateMouseFollow
 RevertMouseFollow
 Check "own setting: untouched" [list $ffm $delays] {{} {}}

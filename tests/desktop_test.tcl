@@ -42,4 +42,36 @@ set settings(mirrorsShown) 1
 set settings(mirrors) [list [dict create source 2 area {0 0 1 1} geom {1 2 3 4} top 1]]
 MirrorRefresh 0
 Check "mirror hidden" $hidden 0
+
+# paused (mouse outside the game windows): hidden too, except while editing them
+set hidden {}
+set settings(mirrors) [list [dict create source 1 area {0 0 1 1} geom {1 2 3 4} top 1]]
+set isPaused 1
+set settings(mouseOutsideWindowsPauses) 1
+set mirrorEdit 0
+MirrorRefresh 0
+Check "paused mirror hidden" $hidden 0
+Check "paused" [MirrorsPaused] 1
+set mirrorEdit 1
+Check "edit mode shown" [MirrorsPaused] 0
+set mirrorEdit 0
+toplevel .mirrors
+Check "mirrors window open shown" [MirrorsPaused] 0
+destroy .mirrors
+set settings(mouseOutsideWindowsPauses) 0
+Check "no pausing shown" [MirrorsPaused] 0
+set settings(mouseOutsideWindowsPauses) 1
+set isPaused 0
+Check "not paused shown" [MirrorsPaused] 0
+
+# the mouse getting to a (maybe hidden) mirror's spot isn't paused
+set settings(mirrors) [list [dict create source 1 area {0 0 1 1} geom {100 200 50 40} top 1 clicks 1]]
+Check "in mirror spot" [MirrorSpotAt 120 210] 1
+Check "out of mirror spot" [MirrorSpotAt 150 210] 0
+set settings(mirrorsShown) 0
+Check "mirrors not shown" [MirrorSpotAt 120 210] 0
+set settings(mirrorsShown) 1
+set settings(mirrors) [list [dict create source 1 area {0 0 1 1} geom {100 200 50 40} top 1 clicks 0]]
+Check "pass through mirror" [MirrorSpotAt 120 210] 1
 destroy .mirror0
+Check "no mirror window" [MirrorSpotAt 120 210] 0
