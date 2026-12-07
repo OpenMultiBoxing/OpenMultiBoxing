@@ -8228,7 +8228,8 @@ proc MirrorMenu {i x y} {
     set mirrorMenuFocus [MirrorFocuses $i]
     $mn add checkbutton -label "Click or focus follows mouse focuses the source window" -variable mirrorMenuFocus -command [list MirrorChangeFocus $i]
     $mn add radiobutton -label "Source: main window" -value main -variable mirrorMenuSource -command [list MirrorChangeSource $i]
-    for {set n 1} {$n <= $settings(numWindows)} {incr n} {
+    # (with fixed spots the main area is an extra one: 1 window less)
+    for {set n 1} {[HomePosition $n] <= $settings(numWindows)} {incr n} {
         $mn add radiobutton -label "Source: OMB $n" -value $n -variable mirrorMenuSource -command [list MirrorChangeSource $i]
     }
     $mn add separator
