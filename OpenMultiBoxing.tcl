@@ -2298,6 +2298,47 @@ proc ClickWindowRel {n xp yp button} {
     after $settings(mouseBroadcastDelay)
 }
 
+# With settings(broadcastDelay): the click goes to window n after its lag (as for keys, see
+# QueueKeyToSlot), as posted messages only (WoW uses their position, the cursor doesn't move)
+proc QueueClickToSlot {n xp yp button} {
+    global settings bcLag bcLastT
+    set base $settings(broadcastDelay)
+    if {![info exists bcLag($n)]} {
+        set bcLag($n) [expr {$base + int(rand()*2*$base)}]
+    }
+    set now [clock milliseconds]
+    set t [expr {$now + $bcLag($n)}]
+    if {[info exists bcLastT($n)] && $bcLastT($n) > $t} {
+        set t $bcLastT($n)
+    }
+    set bcLastT($n) $t
+    Debug "Click $button to $n in [expr {$t-$now}] ms"
+    after [expr {$t-$now}] [list DelayedClick $n $xp $yp $button]
+}
+
+proc DelayedClick {n xp yp button} {
+    global slot2handle
+    if {[info exists slot2handle($n)]} {
+        CheckWindow [list PostClickRel $n $xp $yp $button] $n
+    }
+}
+
+# Post a mouse move and click at the relative position xp yp of window n
+proc PostClickRel {n xp yp button} {
+    global settings slot2position slot2handle
+    set WM_MOUSEMOVE 0x0200
+    lassign {0x0201 0x0202 1} down up wParam
+    if {$button eq "right"} {
+        lassign {0x0204 0x0205 2} down up wParam
+    }
+    lassign $settings([RealPosition $slot2position($n)],size) lw lh
+    set lword [expr {(round($yp*$lh)<<16)+round($xp*$lw)}]
+    set w $slot2handle($n)
+    twapi::PostMessage $w $WM_MOUSEMOVE 0 $lword
+    twapi::PostMessage $w $down $wParam $lword
+    twapi::PostMessage $w $up 0 $lword
+}
+
 # Mirrored layout: mouse moves over window n (main) also go to the windows stacked under it
 proc MirroredMouseMove {n xp yp} {
     global settings slot2handle slot2position
@@ -2323,6 +2364,36 @@ proc AbsoluteMouseCoordsToRelative {n mouseCoords} {
     set xp [expr {$x-$lx}]
     set yp [expr {$y-$ly}]
     return [list $xp $yp]
+}
+
+# Click the same relative spot in the other windows than n (except the windows to skip),
+# now with the cursor (then back to backPos), or later with the broadcast delay
+proc BroadcastClick {n xp yp button backPos} {
+    global settings slot2handle bcPending sentDown
+    set skip [RRExcludedWindows]
+    set targets {}
+    for {set i 1} {$i<=$settings(numWindows)} {incr i} {
+        if {$i!=$n && [lsearch -exact $skip $i] < 0 && [info exists slot2handle($i)]} {
+            lappend targets $i
+        }
+    }
+    # (real clicks need the cursor there at click time: no delay for them)
+    set delayed [expr {$settings(broadcastDelay) > 0 && $settings(mouseBroadcastUsePostMessage)}]
+    if {$delayed && [array size bcPending] == 0 && [array size sentDown] == 0} {
+        RollBroadcastLags $targets
+    }
+    foreach i $targets {
+        if {$delayed} {
+            QueueClickToSlot $i $xp $yp $button
+        } else {
+            CheckWindow [list ClickWindowRel $i $xp $yp $button] $i
+        }
+    }
+    if {!$delayed} {
+        # bring back
+        after $settings(mouseBroadcastDelay)
+        twapi::move_mouse {*}$backPos
+    }
 }
 
 set clickInProgress ""
@@ -2426,18 +2497,7 @@ proc MouseBroadcastCheck {} {
         Debug "Clicked on $n in position $p is rel x $xp rel y $yp - $clickButton"
         # iterate move to other windows applying scale
         SendToClients "MOUSE $xp $yp $clickButton\n"
-        set skip [RRExcludedWindows]
-        for {set i 1} {$i<=$settings(numWindows)} {incr i} {
-            if {$i==$n || [lsearch -exact $skip $i] >= 0} {
-                continue
-            }
-            if {[info exists slot2handle($i)]} {
-                CheckWindow [list ClickWindowRel $i $xp $yp $clickButton] $i
-            }
-        }
-        # bring back
-        after $settings(mouseBroadcastDelay)
-        twapi::move_mouse {*}$saveMousePos
+        BroadcastClick $n $xp $yp $clickButton $saveMousePos
         Foreground $w
     } elseif {$state > 1 && $clickInProgress==""} {
         set clickInProgress $mouseBeforeClick
@@ -2995,6 +3055,7 @@ set hotkeyList {
     hk,focusMain "Focus main window" FocusMain
     hk,rrToggle "Broadcast toggle" RRToggle
     hk,rrExcludeToggle "Skip windows toggle" RRExcludeToggle
+    hk,broadcastDelayToggle "Broadcast delay toggle" BroadcastDelayToggle
     hk,mouseBroadcast "Start/Stop mouse broadcasting" MouseBroadcast
     hk,focusFollowMouse "Focus follow mouse toggle" FocusFollowMouseToggle
     hk,stayOnTopToggle "Always on top toggle" StayOnTopToggle
@@ -5925,7 +5986,33 @@ proc RRIndicatorLabel {} {
     if {[llength $skip]} {
         append label " -[join $skip ,]"
     }
+    if {$settings(broadcastDelay) > 0} {
+        append label " $settings(bdIndicator,label)"
+    }
     return $label
+}
+
+# settings(broadcastDelay) <= 0 is no delay: the toggle flips its sign to keep the value
+# (250 ms when there was none)
+proc BroadcastDelayToggle {} {
+    global settings slot2handle rrOn rrOnLabel
+    if {$settings(broadcastDelay) == 0} {
+        set settings(broadcastDelay) 250
+    } else {
+        set settings(broadcastDelay) [expr {-$settings(broadcastDelay)}]
+    }
+    Debug "Broadcast delay now $settings(broadcastDelay)"
+    if {$settings(broadcastDelay) <= 0} {
+        # keys now go right away: send the pending ones first, else an up could pass its down
+        foreach i [array names slot2handle] {
+            FlushPendingKeys $i
+        }
+    }
+    if {$rrOn} {
+        set rrOnLabel [RRIndicatorLabel]
+        AddMouseToRRLabel
+    }
+    SaveSettings
 }
 
 proc RRExcludeToggle {} {
@@ -8567,6 +8654,8 @@ array set settings {
     rrDeferModifiers 1
     broadcastDelay 0
     broadcastDelayModifiersFlush 0
+    hk,broadcastDelayToggle ""
+    bdIndicator,label ⏱
     connectTo ""
     listenPort 4464
     listen 0
