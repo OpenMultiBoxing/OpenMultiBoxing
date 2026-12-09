@@ -1742,6 +1742,19 @@ proc GetLogo {} {
 
 set ourTitle "OpenMultiBoxing - Opensource MultiBoxing"
 
+# Removes the menu bar and the main window's widgets, for UISetup to recreate them after an update:
+# all of them, not just the gridded ones (.rotb is packed in .rot), but not the toplevels
+# (overlays, mirrors, dialogs...)
+proc MainWindowClear {} {
+    . configure -menu {}
+    catch {destroy .mbar}
+    foreach w [winfo children .] {
+        if {[winfo toplevel $w] eq "."} {
+            destroy $w
+        }
+    }
+}
+
 proc UISetup {} {
     global imgOMB70 vers stayOnTop pos windowSize settings \
          mouseFollow mouseRaise ourTitle bottomText \
@@ -8737,11 +8750,7 @@ if {$isUpdate} {
     if {[winfo exists .lbw]} {
         set savedWindowList [.lbw get 0 end]
     }
-    . configure -menu {}
-    catch {destroy .mbar}
-    foreach w [grid slaves .] {
-        destroy $w
-    }
+    MainWindowClear
 }
 
 MenuSetup
