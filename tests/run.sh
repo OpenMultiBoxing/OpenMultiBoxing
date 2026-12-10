@@ -30,7 +30,12 @@ if [ -z "$exe" ]; then
         mkdir -p "$dir/bin"
         curl -fsSL -o "$dir/bin/release.zip" "$url"
         rm -f "$dir"/bin/$exe_glob
-        unzip -o -q "$dir/bin/release.zip" "$exe_glob" -d "$dir/bin"
+        # (no unzip in the GitHub Windows runner's bash since its 2026-12-07 image: Windows' own tar reads zips)
+        if command -v unzip >/dev/null; then
+            unzip -o -q "$dir/bin/release.zip" "$exe_glob" -d "$dir/bin"
+        else
+            "$SYSTEMROOT/System32/tar.exe" -xf "$dir/bin/release.zip" -C "$dir/bin" "$exe_glob"
+        fi
         rm "$dir/bin/release.zip"
         exe=$(ls "$dir"/bin/$exe_glob 2>/dev/null | head -1)
     fi
