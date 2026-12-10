@@ -3705,11 +3705,8 @@ proc UpdateN {n} {
     if {$p == 1 && [LayoutMirrored]} {
         RaiseMain
     }
+    OverlayLabels
     if {$settings(showOverlay) && [winfo exists .o$p]} {
-        .o$p.l configure -text $n
-        if {$p!=1 && $settings(overlayClickable)} {
-            bind .o$p.l <ButtonPress> [list SetAsMain $n]
-        }
         if {$raised} {
             Debug "OVERLAY raising $p"
             # hacky/shouldn't be necessary/doesn't seem to work 100%
@@ -4020,6 +4017,8 @@ proc PostCapture {w wname} {
             Update $w [GetX] [GetY] [GetWidth] [GetHeight] $stayOnTop
         }
         updateListBox $n $w $wname
+        # (back in its own area: its overlay can still show the number of the one that was there)
+        OverlayLabels
     }
     if {[LayoutMirrored]} {
         # the new window under main, or the others under it if it's main
@@ -6318,30 +6317,7 @@ proc Overlay {} {
         } else {
             $t configure -relief $relief
         }
-        # the window there, else the one it's for (with fixed spots, the main one's own area is empty)
-        set n [SlotAtPosition $i]
-        if {$n eq ""} {
-            set n [PositionOwner $i]
-        }
-        if {$n eq ""} {
-            set n 1
-        }
-        $t.l configure -text $n
-        if {$settings(overlayClickable)} {
-            if {$i==1} {
-                bind $t.l <ButtonPress> SwapNextWindow
-                bind $t.rr <ButtonPress> RRToggle
-            } else {
-                bind $t.l <ButtonPress> [list SetAsMain $n]
-            }
-        } else {
-            if {$i==1} {
-                bind $t.l <ButtonPress> {}
-                bind $t.rr <ButtonPress> {}
-            } else {
-                bind $t.l <ButtonPress> {}
-            }
-        }
+        OverlayLabel $i
         if {$i!=1} {
             if {$settings(overlayAllClickable)} {
                 $t.l configure -style OmbOverlayTextBigFull.Label
@@ -6363,6 +6339,46 @@ proc Overlay {} {
         incr i
     }
     UpdateHandles
+}
+
+# Number (and click action) of the overlay of area i: the window there, else the one it's for (with fixed
+# spots, the main one's own area is empty)
+proc OverlayLabel {i} {
+    global settings
+    set t .o$i
+    set n [SlotAtPosition $i]
+    if {$n eq ""} {
+        set n [PositionOwner $i]
+    }
+    if {$n eq ""} {
+        set n 1
+    }
+    $t.l configure -text $n
+    if {$settings(overlayClickable)} {
+        if {$i==1} {
+            bind $t.l <ButtonPress> SwapNextWindow
+            bind $t.rr <ButtonPress> RRToggle
+        } else {
+            bind $t.l <ButtonPress> [list SetAsMain $n]
+        }
+    } else {
+        if {$i==1} {
+            bind $t.l <ButtonPress> {}
+            bind $t.rr <ButtonPress> {}
+        } else {
+            bind $t.l <ButtonPress> {}
+        }
+    }
+}
+
+# All the overlay numbers from the current positions: updating only the moved windows' areas left old
+# numbers where a lost window was involved (swapped while lost, recaptured)
+proc OverlayLabels {} {
+    set i 1
+    while {[winfo exists .o$i.l]} {
+        OverlayLabel $i
+        incr i
+    }
 }
 
 proc ResetAll {} {
