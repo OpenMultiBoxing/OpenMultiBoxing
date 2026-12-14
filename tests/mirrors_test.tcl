@@ -230,3 +230,23 @@ Check "layout mirror edit mode" [.layout.c itemcget [lindex [.layout.c find with
 set mirrorEdit 0
 set settings(mirrors) {}
 destroy .layout
+
+# the mirrored layout's mirrors are raised above other windows; not topmost unless they were
+proc ExStyleOf {t} {
+    lindex [twapi::get_window_style [list [expr {[wm frame $t]}] HWND]] 1
+}
+foreach t {.lmirror2 .lmirror3 .other} {
+    toplevel $t
+    wm overrideredirect $t 1
+    wm geometry $t 50x50+0+0
+}
+wm attributes .lmirror2 -topmost 1
+update
+raise .other
+update
+Check "mirror under another window" [wm stackorder .lmirror3 isabove .other] 0
+RaiseLayoutMirrors
+Check "raised mirror above it" [wm stackorder .lmirror3 isabove .other] 1
+Check "raised mirror not topmost" [expr {([ExStyleOf .lmirror3] & 8) != 0}] 0
+Check "raised stay on top mirror still topmost" [expr {([ExStyleOf .lmirror2] & 8) != 0}] 1
+destroy .lmirror2 .lmirror3 .other
