@@ -224,3 +224,75 @@ InitMouseFollow
 Reset
 RevertMouseFollow
 Check "older version: off with its delay" [list $ffm $delays] {0 300}
+
+# Alt-Tab to one of our windows with the mouse still over a game window: paused (else focus follows mouse
+# gives the game window back at the next mouse move) and our windows raised, until another window is in front
+# or the mouse leaves the game windows
+array set ours {g1 3 g2 4 omb 1 clip 1 overlay 2}
+proc IsOurs {w} {global ours; expr {[info exists ours($w)] ? $ours($w) : 0}}
+proc ::twapi::get_foreground_window {} {global fgNow; set fgNow}
+proc RefreshFocusHandle {n} {}
+proc LayoutMirrored {} {return 0}
+set raised {}
+proc RaiseOurWindows {fg} {global raised; lappend raised $fg}
+set mouseOrig {1 200}
+set mouseTouched 1
+set mouseFollow 1
+set pauseNow 0
+set fgNow g1
+PeriodicChecks
+Reset
+set fgNow omb
+PeriodicChecks
+Check "alt-tab to ours: paused, raised" [list $isPaused $ffm $delays $raised] {1 1 200 omb}
+PeriodicChecks
+Check "alt-tab to ours: raised once" $raised omb
+Reset
+set fgNow g1
+PeriodicChecks
+Check "back to the game: resumed" [list $isPaused $ffm $delays] {0 1 0}
+# mouse to our window and back: the usual pause, focus follows mouse back in the game
+set fgNow omb
+PeriodicChecks
+set pauseNow 1
+PeriodicChecks
+Reset
+set pauseNow 0
+PeriodicChecks
+Check "mouse back in game: resumed" [list $isPaused $ffm $delays] {0 1 0}
+# one of ours in front with the mouse on it (e.g. a click opening a window): the usual pause, not raised
+set raised {}
+set pauseNow 1
+set fgNow clip
+PeriodicChecks
+set pauseNow 0
+PeriodicChecks
+Check "click on ours: not raised" [list $isPaused $raised] {0 {}}
+# other apps and the borderless ones (overlays): not paused
+foreach w {other overlay g2} {
+    set fgNow $w
+    PeriodicChecks
+}
+Check "other windows: not paused" [list $isPaused $raised] {0 {}}
+
+# Raising our windows: keeps their order, the foreground one on top, borderless ones untouched
+LoadProcs $env(OMB_TEST_APP)
+proc IsOurs {w} {return 0}
+proc Debug {msg} {}
+update
+foreach t {.ra .rb .rc} {
+    toplevel $t
+    update
+}
+toplevel .ro
+wm withdraw .ro
+wm overrideredirect .ro 1
+wm deiconify .ro
+update
+raise .ro
+update
+RaiseOurWindows [twapi::tkpath_to_hwnd .ra]
+update
+set order [lsearch -all -inline -regexp [wm stackorder .] {^\.r}]
+Check "raised in order, foreground on top" $order {.ro .rb .rc .ra}
+foreach t {.ra .rb .rc .ro} {destroy $t}
