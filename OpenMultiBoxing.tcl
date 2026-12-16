@@ -2521,10 +2521,11 @@ proc MouseBroadcastCheck {} {
 }
 
 set isPaused 0
+set uiForeground 0
 set pauseSchedule {}
 
 proc PeriodicChecks {} {
-    global settings isPaused prevRR prevOL hasRR hasBR rrOn mouseFollow\
+    global settings isPaused prevRR prevOL hasRR hasBR rrOn mouseFollow uiForeground\
          maxNumW pauseSchedule lastFocusWindow slot2handle mouseBroadcast prevNP networkPause lastForeground
     after cancel $pauseSchedule
     set pauseSchedule {}
@@ -2539,13 +2540,17 @@ proc PeriodicChecks {} {
         MouseBroadcastCheck
     }
     CheckWindowsExist
+    set fgOurs 0
+    set fgChanged 0
     # Learn the focus window of captured windows as they get activated (see RefreshFocusHandle)
     if {![catch {twapi::get_foreground_window} fg] && $fg != ""} {
-        set n [expr {[IsOurs $fg]-2}]
+        set fgOurs [IsOurs $fg]
+        set fgChanged [expr {![info exists lastForeground] || $fg ne $lastForeground}]
+        set n [expr {$fgOurs-2}]
         if {$n > 0} {
             RefreshFocusHandle $n
             # a game window back in front (click, Alt-Tab): so are the mirrored layout's mirrors
-            if {(![info exists lastForeground] || $fg ne $lastForeground) && [LayoutMirrored]} {
+            if {$fgChanged && [LayoutMirrored]} {
                 RaiseLayoutMirrors
             }
         }
@@ -2558,6 +2563,19 @@ proc PeriodicChecks {} {
         return
     }
     lassign [ShouldPause] shouldPause isOurs
+    # One of our windows comes in front while the mouse is over a game window (Alt-Tab, hotkey): paused too,
+    # else focus follows mouse gives the game window back at the next mouse move, and all our windows come
+    # in front with it. Until another window is in front or the mouse leaves the game windows.
+    if {$shouldPause || $fgOurs != 1} {
+        set uiForeground 0
+    } elseif {$fgChanged} {
+        Debug "Our window $fg in front with the mouse in a game window"
+        set uiForeground 1
+        RaiseOurWindows $fg
+    }
+    if {$uiForeground} {
+        set shouldPause 1
+    }
     if {$shouldPause != $isPaused} {
         Debug "Change of window from $isPaused to $shouldPause"
         if {$shouldPause} {
@@ -2602,6 +2620,33 @@ proc PeriodicChecks {} {
         MirrorsRefreshAll
     }
     set isPaused $shouldPause
+}
+
+# Brings all our shown windows (not the borderless ones: overlays, mirrors) in front, keeping their order, the
+# foreground one fg on top. Allowed: one of ours is the foreground window.
+proc RaiseOurWindows {fg} {
+    set fg [TopLevelWindow $fg]
+    set fgWin {}
+    foreach t [wm stackorder .] {
+        if {[catch {
+            if {[wm overrideredirect $t] || [wm state $t] ne "normal"} {
+                continue
+            }
+            # (same as the ourWindowHandles keys)
+            set wh [TopLevelWindow [twapi::tkpath_to_hwnd $t]]
+        }]} {
+            continue
+        }
+        if {$wh eq $fg} {
+            set fgWin $wh
+            continue
+        }
+        # HWND_TOP, SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_NOSENDCHANGING
+        catch {twapi::SetWindowPos $wh {0 HWND} 0 0 0 0 0x613}
+    }
+    if {$fgWin ne ""} {
+        catch {twapi::SetWindowPos $fgWin {0 HWND} 0 0 0 0 0x613}
+    }
 }
 
 # Every 200ms or so, notices closed game windows (e.g. so their mirrors go away)
