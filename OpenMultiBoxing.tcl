@@ -42,6 +42,8 @@ package require twapi
 package require http
 package require twapi_crypto
 http::register https 443 ::twapi::tls_socket
+# no compressed responses: often "data error" when unzipping GitHub API (unauthenticated) responses
+http::config -zip 0
 package require tooltip
 namespace import tooltip::tooltip
 # Native Windows look until the settings pick the appearance (ApplyAppearance)
