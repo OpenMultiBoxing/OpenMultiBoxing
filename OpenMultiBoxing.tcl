@@ -1713,7 +1713,7 @@ proc updateIndex {args} {
         .l2 configure -text "Next window :"
     }
     if {[info exists slot2handle($nextWindow)]} {
-        .b2 configure -text " Update " -state enabled
+        .b2 configure -text " Update " -state normal
     } else {
         .b2 configure -text " Capture "
         UpdateForegroundMode
@@ -1899,12 +1899,12 @@ proc UpdateHotkeyTexts {} {
 proc UpdateForegroundMode {} {
     global settings
     if {$settings(captureForegroundWindow)} {
-        .cbCaptureFG configure -state enabled
+        .cbCaptureFG configure -state normal
         if {[string match "*Capture*" [.b2 configure -text]]} {
             .b2 configure -state disabled
         }
     } else {
-        .b2 configure -state enabled
+        .b2 configure -state normal
         .cbCaptureFG configure -state disabled
     }
 }
@@ -4180,7 +4180,7 @@ proc updateListBox {n w wname} {
         .lbw see $n0
         .lbw selection set $n0
         # todo: handle update/capture in one place
-        .b2 configure -text " Update " -state enabled
+        .b2 configure -text " Update " -state normal
         return
     }
     # jump by more than 1
