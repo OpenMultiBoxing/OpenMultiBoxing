@@ -47,12 +47,13 @@ Logging in
 Each window remembers its account name (check "Remember account name" on
 the login screen), so window 1 always comes up with account 1, window 2 with
 account 2, etc. To type the password without showing it, use OpenMultiBoxing's
-File > "Clipboard copy/paster..." window: type the password there (only *
+File > "Text broadcaster..." window: type the password there (only *
 show), then click Broadcast (or press Enter) to type it in all the WoW windows
 at once. Or click Copy, then click in each WoW window's password box and press
 Ctrl-V. Close that window or click Clear when done: it erases the password
-(also from the clipboard). Options > "Auto open clipboard at startup" opens it
-every time.
+(also from the clipboard). Options > "Auto open text broadcaster at startup"
+opens it every time. When it's open, it comes in front once all the WoW windows
+are there: just type the password.
 
 Window order
 ------------
