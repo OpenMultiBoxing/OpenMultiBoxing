@@ -1960,7 +1960,7 @@ proc ClipboardManager {} {
         return
     }
     toplevel $tw
-    wm title $tw "OMB Secure Copy Paste"
+    wm title $tw "OMB Text broadcaster"
     grid [ttk::label $tw.la -text "Secure text"] [entry $tw.e  -show "*" -textvariable clipboardValue -width 14] -padx 4 -sticky ew
     grid [ttk::button $tw.broadcast -width 14 -text "Broadcast" -command BroadcastClipboard] - -padx 4 -sticky ew
     grid [ttk::button $tw.copy -width 14 -text "Copy" -command SetClipboard] [ttk::button $tw.clear -width 14 -text "Clear" -command ClearClipboard] -padx 4 -sticky ew
@@ -1972,6 +1972,32 @@ proc ClipboardManager {} {
     focus $tw.e
     bind $tw.e <Return> BroadcastClipboard
     RememberGeometry $tw clipGeometry 1
+}
+
+# All the game windows are there: if it's open (or set to auto open), the text broadcaster comes in front with the
+# cursor in its entry box, ready to type a password.
+proc ClipboardToFront {} {
+    global settings ourWindowHandles
+    if {!$settings(clipboardAtStart) && ![winfo exists .clip]} {
+        return
+    }
+    ClipboardManager
+    # when just created: shown before it's the foreground window
+    update idletasks
+    focus .clip.e
+    if {[catch {
+        set wh [TopLevelWindow [twapi::tkpath_to_hwnd .clip]]
+        # already known as ours when PeriodicChecks sees it in front (UpdateHandles can need a retry, too late)
+        set ourWindowHandles($wh) 1
+        if {![Foreground $wh]} {
+            # Windows refuses it (window visible, cursor blinking, but the keys still go to the game) unless we
+            # got or sent the last input: an empty mouse move (0 pixels) is enough
+            twapi::send_input {{mouse 0 0 -relative -moved}}
+            Debug "Text broadcaster in front refused, 2nd try: [Foreground $wh]"
+        }
+    } err]} {
+        Debug "Unable to bring the text broadcaster in front: $err"
+    }
 }
 
 #### end of clipboard management ####
@@ -2045,7 +2071,7 @@ proc MenuSetup {} {
     $m1 add command -label "Save settings" -command SaveSettings
     $m1 add command -label "Reload settings" -command LoadSettings
     $m1 add separator
-    $m1 add command -label "Clipboard copy/paster..." -command ClipboardManager
+    $m1 add command -label "Text broadcaster..." -command ClipboardManager
     $m1 add separator
     $m1 add command -label "Reset all windows ([HK resetAll])" -command ResetAll
     $m1 add separator
@@ -2078,7 +2104,7 @@ proc MenuSetup {} {
     $m3 add checkbutton -label "Mouse auto foreground window" -variable mouseRaise -command UpdateMouseRaise
     $m3 add checkbutton -label "Restore focus follow mouse on exit" -variable settings(mouseFocusOffAtExit)
     $m3 add checkbutton -label "Turn on focus follow mouse at startup" -variable settings(mouseFocusOnAtStart)
-    $m3 add checkbutton -label "Auto open clipboard at startup" -variable settings(clipboardAtStart) -command {if {$settings(clipboardAtStart)} ClipboardManager}
+    $m3 add checkbutton -label "Auto open text broadcaster at startup" -variable settings(clipboardAtStart) -command {if {$settings(clipboardAtStart)} ClipboardManager}
     $m3 add checkbutton -label "Listen for other OMB connections" -variable settings(listen) -command NetworkSetup
     $m3 add separator
     $m3 add checkbutton -label "Swap hotkey also focuses" -variable settings(swapAlsoFocus)
@@ -4054,6 +4080,7 @@ proc Capture {} {
 
 proc PostCapture {w wname} {
     global nextWindow stayOnTop lastUpdate settings
+    set wasMissing [expr {[FirstFreeSlot] ne ""}]
     # Need to really update if we captured/forgot before
     catch {unset lastUpdate($w)}
     set n $nextWindow
@@ -4076,6 +4103,11 @@ proc PostCapture {w wname} {
         # the new window under main, or the others under it if it's main
         StackUnderMain
         MirrorsRefreshAll
+    }
+    # that was the last one missing (not for windows added to the layout one by one)
+    if {$wasMissing && [FirstFreeSlot] eq ""} {
+        # later: PeriodicChecks must see the game window in front first, to notice the change to ours
+        Defer 300 ClipboardToFront
     }
 }
 

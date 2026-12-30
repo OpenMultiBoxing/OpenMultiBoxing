@@ -108,3 +108,66 @@ set stacked 0
 set mirrored 0
 FindExisting
 Check "regular startup doesn't stack" $stacked 0
+
+# The capture of the last missing window brings the text broadcaster in front
+LoadProcs $env(OMB_TEST_APP)
+proc Debug {msg} {}
+proc FixedSpots {} {return 0}
+proc RealPosition {n} {return $n}
+proc LayoutMirrored {} {return 0}
+proc OverlayLabels {} {}
+foreach p {GetX GetY GetWidth GetHeight} {proc $p {} {return 0}}
+proc Update {args} {}
+proc updateListBox {n w wname} {
+    global slot2handle settings
+    set slot2handle($n) $w
+    if {$n > $settings(numWindows)} {set settings(numWindows) $n}
+}
+set deferred {}
+proc Defer {time cmd} {global deferred; lappend deferred $cmd}
+set stayOnTop 0
+array unset slot2handle
+set settings(numWindows) 2
+set nextWindow 1
+PostCapture {0x1 HWND} "WoW 1"
+Check "one still missing" $deferred {}
+set nextWindow 2
+PostCapture {0x2 HWND} "WoW 2"
+Check "last one captured" $deferred ClipboardToFront
+set deferred {}
+set nextWindow 3
+PostCapture {0x3 HWND} "WoW 3"
+Check "window added to the layout" $deferred {}
+
+update
+proc UpdateHandles {} {}
+proc RememberGeometry {args} {}
+proc tooltip {args} {}
+set fronts 0
+proc Foreground {w} {global fronts; incr fronts; return 1}
+set clipboardValue {}
+set settings(clipboardAtStart) 0
+ClipboardToFront
+Check "not open, no auto open" [list [winfo exists .clip] $fronts] {0 0}
+array unset ourWindowHandles
+set settings(clipboardAtStart) 1
+ClipboardToFront
+Check "auto open: opened, in front" [list [winfo exists .clip] $fronts] {1 1}
+# (its handle once it's fully shown)
+update
+Check "known as ours right away" [array get ourWindowHandles] [list [TopLevelWindow [twapi::tkpath_to_hwnd .clip]] 1]
+set settings(clipboardAtStart) 0
+wm iconify .clip
+ClipboardToFront
+# (the focus is set once it's shown again)
+update
+Check "open: in front" [list [wm state .clip] $fronts [focus -lastfor .clip]] {normal 2 .clip.e}
+# refused by Windows: again after an empty input
+set fronts 0
+set inputs {}
+proc Foreground {w} {global fronts inputs; incr fronts; expr {$inputs ne ""}}
+proc twapi::send_input {l} {global inputs; lappend inputs $l}
+ClipboardToFront
+Check "refused: 2nd try after an empty mouse move" [list $fronts $inputs] {2 {{{mouse 0 0 -relative -moved}}}}
+update
+destroy .clip

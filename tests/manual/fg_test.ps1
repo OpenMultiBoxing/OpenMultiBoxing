@@ -67,7 +67,7 @@ try {
     [OmbFgTest]::SetCursorPos([int](($r.L + $r.R) / 2), [int](($r.T + $r.B) / 2)) | Out-Null
     Start-Sleep -Milliseconds 200
     [OmbFgTest]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [OmbFgTest]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
-    $names = @('FG Launcher', $mainTitle, 'OMB Secure Copy Paste', 'WOB/OMB Secure Copy Paste')
+    $names = @('FG Launcher', $mainTitle, 'OMB Text broadcaster', 'OMB Secure Copy Paste', 'WOB/OMB Secure Copy Paste')
     $t0 = Get-Date; $prev = ''
     while (((Get-Date) - $t0).TotalSeconds -lt 7) {
         $line = "foreground '$([OmbFgTest]::T([OmbFgTest]::GetForegroundWindow()))', order: $([OmbFgTest]::Order($names))"
